@@ -117,7 +117,33 @@ Marco keeps and reasons about scans, not just runs them:
   drives, RAM with no headroom and low consumables; empty supplies, jams and down printers are high; print to PDF.
 - **Headless CLI** — `Marco.exe scan …` for Task Scheduler (see *Scheduled / headless scans* below).
 
-The itemization tool (cross-machine query), SQLite export, and AD browse remain planned for later phases.
+---
+
+## Finding an installed application
+
+"Which PCs have Acme Reader, and what version?" is a cross-machine question, so it gets its own window —
+**Search apps…** in the toolbar, or Ctrl+Shift+F. Type part of the name as it appears in Programs and Features
+(case-insensitive substring), optionally narrow by publisher, and optionally filter on version — `< 120` answers
+"who is still on an old build". Results are one row per install: machine, address, application, version,
+publisher, install date, source and which scan it came from. Double-click a row to jump to that machine.
+The hit list exports to CSV and JSON.
+
+Three places to search:
+
+- **Current results** — the machines in the main window. No network traffic.
+- **Saved scan history** — every saved run in the scans folder, read from disk one at a time. Answers "who had it
+  last month" without rescanning.
+- **Scan now** — a real scan of the targets you give it that collects *only* installed software, then searches
+  the result. It replaces the main window's results (and asks first), and it is saved to history tagged
+  **Software** so it is never mistaken for a full inventory.
+
+Two details that keep the answer honest. Version comparison is numeric and component-wise, and it is lenient about
+the junk real version strings carry (`11.0.23.4 (x64)`, `2019.1`, `1.2.3.4-r2`); an entry whose version isn't a
+version is *excluded and counted*, not silently dropped. And the summary line reports how many of the machines
+searched actually had installed-software data — a host where the collector never ran is not evidence the
+application is absent.
+
+SQLite export and AD browse remain planned for later phases.
 
 ---
 

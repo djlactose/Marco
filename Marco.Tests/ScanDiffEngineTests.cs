@@ -241,4 +241,58 @@ public class ScanDiffEngineTests
         Assert.Equal(1, diff.RegressionCount);
         Assert.Contains("1 regression", diff.Summary);
     }
+
+    [Fact]
+    public void DeviceType_IsNotComparedWhenTheOsCollectorDidNotRunOnBothSides()
+    {
+        // WindowsServer is only ever set by OsCollector — discovery classification tops out at Windows. So a
+        // software-only run (no OS collector) must not read as "WindowsServer → Windows" on every server.
+        var older = Sample();
+        older.DeviceType = DeviceType.WindowsServer;
+
+        var newer = Sample(withoutCollectors: new[] { "OperatingSystem", "System", "Cpu", "Memory", "Storage",
+            "Network", "Updates", "Security", "Users", "Services", "ScheduledTasks", "Peripherals" });
+        newer.DeviceType = DeviceType.Windows;
+
+        var diff = ScanDiffEngine.Compute(Doc(older), Doc(newer));
+
+        Assert.DoesNotContain(diff.Changed.SelectMany(m => m.Changes), c => c.Item == "Device type");
+    }
+
+    [Fact]
+    public void DeviceType_IsStillComparedWhenBothSidesHaveTheOsCollector()
+    {
+        var older = Sample();
+        older.DeviceType = DeviceType.WindowsServer;
+        var newer = Sample();
+        newer.DeviceType = DeviceType.Windows;
+
+        var changes = Assert.Single(ScanDiffEngine.Compute(Doc(older), Doc(newer)).Changed).Changes;
+
+        var change = changes.Single(c => c.Item == "Device type");
+        Assert.Equal(("WindowsServer", "Windows"), (change.OldValue, change.NewValue));
+    }
+
+    [Fact]
+    public void ASoftwareOnlyDocument_ReportsOnlySoftwareChanges()
+    {
+        // The whole point of the BothOk gate: a targeted run collects nothing else, and that must not read as
+        // "the RAM, the disks and the local admins all vanished".
+        var newer = Sample(withoutCollectors: new[] { "System", "OperatingSystem", "Cpu", "Memory", "Storage",
+            "Network", "Updates", "Security", "Users", "Services", "ScheduledTasks", "Peripherals" });
+        newer.Software = new List<SoftwareEntry>
+        {
+            new() { DisplayName = "7-Zip", Version = "24.09" }, // upgraded
+            new() { DisplayName = "Chrome", Version = "127.0" },
+        };
+        newer.TotalMemoryBytes = 0;
+        newer.Hotfixes = new List<HotfixEntry>();
+        newer.LocalAdministrators = new List<string>();
+        newer.Monitors = new List<MonitorEntry>();
+
+        var changes = Assert.Single(ScanDiffEngine.Compute(Doc(Sample()), Doc(newer)).Changed).Changes;
+
+        Assert.All(changes, c => Assert.Equal(DiffCategory.Software, c.Category));
+        Assert.Contains(changes, c => c is { Item: "7-Zip", OldValue: "23.01", NewValue: "24.09" });
+    }
 }

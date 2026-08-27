@@ -14,7 +14,8 @@ public sealed class HistoryEntryDisplay
     public string TimeText { get; }
     public string RangesText { get; }
     public string CountsText { get; }
-    /// <summary>"Inventoried" / "Discovery" badge; empty when the phase is unknown (index rebuilt from a bare file).</summary>
+    /// <summary>"Inventoried" / "Discovery" / "Software" badge; empty when the phase is unknown (index rebuilt
+    /// from a bare file).</summary>
     public string PhaseTag { get; }
     public string ToolTipText { get; }
 
@@ -30,6 +31,7 @@ public sealed class HistoryEntryDisplay
         {
             ScanHistoryPhase.Inventoried => "Inventoried",
             ScanHistoryPhase.DiscoveryOnly => "Discovery",
+            ScanHistoryPhase.SoftwareOnly => "Software",
             _ => "",
         };
         var size = entry.SizeBytes >= 1024 * 1024 ? $"{entry.SizeBytes / (1024.0 * 1024):0.0} MB"

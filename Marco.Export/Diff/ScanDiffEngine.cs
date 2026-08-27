@@ -114,7 +114,11 @@ public static class ScanDiffEngine
         if (!SameText(o.Name, n.Name))
             Add(list, DiffCategory.Identity, "Hostname", o.Name, n.Name, DiffSeverity.Notable);
 
-        if (o.DeviceType != n.DeviceType && o.DeviceType != DeviceType.Unknown && n.DeviceType != DeviceType.Unknown)
+        // Gated on the OS collector even though the rest of this method isn't: WindowsServer is only ever set by
+        // OsCollector — the discovery classifier tops out at Windows — so a scan that skipped that collector
+        // (a targeted installed-software run) would otherwise report "WindowsServer → Windows" on every server.
+        if (o.DeviceType != n.DeviceType && o.DeviceType != DeviceType.Unknown && n.DeviceType != DeviceType.Unknown
+            && BothOk(o, n, "OperatingSystem"))
             Add(list, DiffCategory.Identity, "Device type", o.DeviceType.ToString(), n.DeviceType.ToString(), DiffSeverity.Info);
     }
 

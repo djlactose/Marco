@@ -207,8 +207,6 @@ public partial class MainViewModel
     private Task InventoryAliveAsync()
         => RunInventoryAsync(Machines.Where(m => m.IsAlive).ToList());
 
-    /// <param name="force">Attempt every target even when its device type has no inventory support
-    /// (explicit "Inventory selected"); bulk runs skip printers and network gear.</param>
     /// <summary>The hosts of the inventory run currently on screen — read (UI thread) by
     /// <see cref="ComposeActivitySummary"/> and the 1 Hz status timer. Null outside an inventory run.</summary>
     private IReadOnlyList<Machine>? _activeInventoryTargets;
@@ -224,7 +222,15 @@ public partial class MainViewModel
         return busy.Count > 2 ? $"{head} (+{busy.Count - 2} more)" : head;
     }
 
-    private async Task RunInventoryAsync(IReadOnlyList<Machine> targets, bool force = false)
+    /// <summary>Inventory a set of hosts: route each by device type, pick a matching credential, run the enabled
+    /// collectors, and save the finished grid to scan history.</summary>
+    /// <param name="force">Attempt every target even when its device type has no inventory support
+    /// (explicit "Inventory selected"); bulk runs skip printers and network gear.</param>
+    /// <param name="collectorsOverride">Collector names to run instead of the checklist, for this run only. The
+    /// checklist itself is never touched — unticking boxes programmatically would round-trip through
+    /// CollectorOption's change hook and get persisted to settings.json on exit.</param>
+    private async Task RunInventoryAsync(IReadOnlyList<Machine> targets, bool force = false,
+        IReadOnlySet<string>? collectorsOverride = null)
     {
         if (targets.Count == 0) { StatusLine = "No hosts to inventory."; return; }
 
@@ -255,8 +261,11 @@ public partial class MainViewModel
 
             var candidates = ResolveCandidates();
             // Snapshot the checklist once per run so a toggle mid-run can't give two hosts different collector sets.
-            var enabledCollectors = EnabledCollectorNames();
-            _runLog.Note($"Inventory of {targets.Count} host(s) started; collectors: {string.Join(",", enabledCollectors.OrderBy(n => n))}.");
+            var enabledCollectors = collectorsOverride is null
+                ? EnabledCollectorNames()
+                : new HashSet<string>(collectorsOverride, StringComparer.OrdinalIgnoreCase);
+            _runLog.Note($"Inventory of {targets.Count} host(s) started; collectors: {string.Join(",", enabledCollectors.OrderBy(n => n))}."
+                + (collectorsOverride is not null ? " (targeted run — the collector checklist was not used)" : ""));
 
             var options = new System.Threading.Tasks.ParallelOptions
             {
@@ -347,7 +356,11 @@ public partial class MainViewModel
 
             StatusLine = $"Inventory complete. {authed}/{targets.Count} authenticated in {sw.Elapsed.TotalSeconds:0.0}s.";
             LinkPrintServerQueues();
-            SaveRunToHistory(Marco.Export.History.ScanHistoryPhase.Inventoried);
+            // A software-only run is a census of one collector, not a full snapshot — label it so the history list
+            // and any later diff can tell the two apart. Any other override still saves as a normal inventory.
+            SaveRunToHistory(IsSoftwareOnly(enabledCollectors)
+                ? Marco.Export.History.ScanHistoryPhase.SoftwareOnly
+                : Marco.Export.History.ScanHistoryPhase.Inventoried);
             ReportDoctorFindings(targets);
             EvaluateBaseline(); // serials just arrived — weak matches can upgrade to Known
             _ = EvaluateComplianceAsync();
