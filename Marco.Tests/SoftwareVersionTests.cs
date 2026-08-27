@@ -16,6 +16,10 @@ public class SoftwareVersionTests
     [InlineData("v3.14", new[] { 3, 14 })]                     // leading v, when a digit follows
     [InlineData("1.2.", new[] { 1, 2 })]                       // trailing dot ends the run
     [InlineData("1..2", new[] { 1 })]                          // a dot not followed by a digit ends the run
+    [InlineData("1:2.5.1-5.1build1", new[] { 2, 5, 1 })]       // Debian epoch: the "1:" is not the version
+    [InlineData("1:1.3.0-2build2", new[] { 1, 3, 0 })]
+    [InlineData("12:4.0", new[] { 4, 0 })]                     // multi-digit epoch
+    [InlineData("2.5:1", new[] { 2, 5 })]                      // not an epoch (non-digit before the colon)
     public void TryParse_ReadsTheLeadingNumericRun(string text, int[] expected)
     {
         Assert.True(SoftwareVersion.TryParse(text, out var parts));
@@ -81,6 +85,16 @@ public class SoftwareVersionTests
     [Fact]
     public void Satisfies_AnyMatchesEvenAnUnparseableVersion()
         => Assert.True(SoftwareVersion.Satisfies("latest", VersionOperator.Any, null));
+
+    [Fact]
+    public void Epoch_DoesNotMasqueradeAsTheVersion()
+    {
+        // Found against real dpkg data: without stripping the epoch, "libatm1t64 1:2.5.1-5.1build1" parsed as
+        // version 1 and turned up under "version < 2", which is the opposite of the truth.
+        Assert.False(SoftwareVersion.Satisfies("1:2.5.1-5.1build1", VersionOperator.LessThan, "2"));
+        Assert.True(SoftwareVersion.Satisfies("1:2.5.1-5.1build1", VersionOperator.GreaterThan, "2"));
+        Assert.True(SoftwareVersion.TryCompare("1:2.5.1", "2.5.1", out var c) && c == 0);
+    }
 
     [Fact]
     public void Satisfies_AnActiveFilterNeverMatchesAnUnparseableVersion()

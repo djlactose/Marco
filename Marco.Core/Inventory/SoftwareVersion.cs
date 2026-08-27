@@ -16,7 +16,8 @@ public enum VersionOperator
 /// Lenient comparison of the version strings that turn up in the uninstall keys and in distro package lists.
 /// <see cref="Marco.Core.Update.MarcoVersion"/> deliberately rejects anything it doesn't fully understand — right
 /// for deciding whether to install an update, useless here, where the real data looks like "11.0.23.4 (x64)",
-/// "2019.1", "1.2.3.4-r2" and "24.09". So this reads the leading dotted numeric run and ignores the rest, and is
+/// "2019.1", "1.2.3.4-r2", "1:2.5.1-5ubuntu1" and "24.09". So this reads the leading dotted numeric run (past any
+/// Debian epoch) and ignores the rest, and is
 /// explicit about failing rather than guessing: a string with no leading digit does not compare at all, and the
 /// caller is expected to report how many entries that excluded. Pure, no I/O.
 /// </summary>
@@ -35,6 +36,17 @@ public static class SoftwareVersion
 
         var s = text.AsSpan().Trim();
         if (s.Length > 1 && (s[0] is 'v' or 'V') && char.IsAsciiDigit(s[1])) s = s[1..];
+
+        // Debian/rpm epoch ("1:2.5.1-5ubuntu1"): that leading number is the epoch, not the version. Nobody types
+        // an epoch into a search box — they mean the upstream version — so skip it. Comparing against it instead
+        // would file every epoch-carrying package under "version < 2".
+        int colon = s.IndexOf(':');
+        if (colon > 0 && colon + 1 < s.Length && char.IsAsciiDigit(s[colon + 1]))
+        {
+            bool isEpoch = true;
+            for (int k = 0; k < colon; k++) if (!char.IsAsciiDigit(s[k])) { isEpoch = false; break; }
+            if (isEpoch) s = s[(colon + 1)..];
+        }
         if (s.Length == 0 || !char.IsAsciiDigit(s[0])) return false;
 
         var list = new List<int>(MaxComponents);
