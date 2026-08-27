@@ -1,0 +1,119 @@
+<Window x:Class="Marco.App.Views.SoftwareSearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Marco.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance vm:SoftwareSearchViewModel}"
+        Title="Search installed apps — Marco"
+        Icon="/Assets/marco.ico"
+        Height="620" Width="1080"
+        WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="13"
+        Background="{StaticResource PanelBrush}">
+
+  <DockPanel>
+
+    <!-- Query -->
+    <Border DockPanel.Dock="Top" Background="White" Padding="12,10"
+            BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="Application" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox Width="240" VerticalAlignment="Center"
+                   Text="{Binding NameTerm, UpdateSourceTrigger=PropertyChanged}"
+                   ToolTip="Part of the name as it appears in Programs and Features. Case-insensitive.">
+            <TextBox.InputBindings>
+              <KeyBinding Key="Return" Command="{Binding SearchCommand}" />
+            </TextBox.InputBindings>
+          </TextBox>
+
+          <TextBlock Text="Publisher" VerticalAlignment="Center" Margin="16,0,8,0" />
+          <TextBox Width="150" VerticalAlignment="Center"
+                   Text="{Binding PublisherTerm, UpdateSourceTrigger=PropertyChanged}"
+                   ToolTip="Optional. Narrows the match to one vendor.">
+            <TextBox.InputBindings>
+              <KeyBinding Key="Return" Command="{Binding SearchCommand}" />
+            </TextBox.InputBindings>
+          </TextBox>
+
+          <ComboBox Width="120" Margin="16,0,6,0" VerticalAlignment="Center"
+                    ItemsSource="{Binding VersionOperatorChoices}" DisplayMemberPath="Label"
+                    SelectedItem="{Binding SelectedVersionOperator}" />
+          <TextBox Width="110" VerticalAlignment="Center"
+                   Text="{Binding VersionOperand, UpdateSourceTrigger=PropertyChanged}"
+                   ToolTip="Compared numerically, component by component. Entries with no usable version are reported, not silently dropped.">
+            <TextBox.InputBindings>
+              <KeyBinding Key="Return" Command="{Binding SearchCommand}" />
+            </TextBox.InputBindings>
+          </TextBox>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+          <TextBlock Text="Search in" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <ComboBox Width="260" VerticalAlignment="Center"
+                    ItemsSource="{Binding ScopeChoices}" DisplayMemberPath="Label"
+                    SelectedItem="{Binding SelectedScope}" />
+          <TextBlock Text="{Binding SelectedScope.Hint}" VerticalAlignment="Center" Margin="10,0,0,0"
+                     Foreground="{StaticResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <!-- Only the live scope needs targets. -->
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0"
+                    Visibility="{Binding TargetsVisible, Converter={StaticResource BoolToVis}}">
+          <TextBlock Text="Targets" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox Width="420" VerticalAlignment="Center" Text="{Binding TargetsText}"
+                   ToolTip="Same syntax as the main window: CIDR, ranges, single addresses or host names." />
+          <TextBlock Text="a real scan — replaces the main window's results" VerticalAlignment="Center"
+                     Margin="10,0,0,0" Foreground="{StaticResource MutedBrush}" FontSize="11" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+          <Button Content="Search" Command="{Binding SearchCommand}" IsDefault="True"
+                  Background="{StaticResource AccentBrush}" Foreground="White" FontWeight="SemiBold" />
+          <Button Content="Cancel" Command="{Binding CancelCommand}" />
+          <ProgressBar Width="180" Height="6" VerticalAlignment="Center" Margin="10,0,0,0"
+                       Minimum="0" Maximum="1" Value="{Binding ProgressFraction}"
+                       Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Summary + export -->
+    <Border DockPanel.Dock="Bottom" Background="White" Padding="12,8"
+            BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+      <Grid>
+        <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,180,0" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Content="Export CSV" Command="{Binding ExportCsvCommand}" />
+          <Button Content="Export JSON" Command="{Binding ExportJsonCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Hits. Value snapshots, not live Machine rows, so this list stays valid after the grid is cleared. -->
+    <DataGrid ItemsSource="{Binding Hits}"
+              MouseDoubleClick="OnHitRowDoubleClick"
+              AutoGenerateColumns="False" IsReadOnly="True"
+              EnableRowVirtualization="True" EnableColumnVirtualization="True"
+              CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
+              GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+              RowHeight="24" SelectionMode="Single" Background="White"
+              RowBackground="White" AlternatingRowBackground="{StaticResource RowAltBrush}">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Machine" Binding="{Binding MachineDisplayName}" Width="160" />
+        <DataGridTextColumn Header="Address" Binding="{Binding MachineAddress}" Width="120"
+                            SortMemberPath="AddressSortKey" />
+        <DataGridTextColumn Header="Application" Binding="{Binding DisplayName}" Width="2*" />
+        <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="120" />
+        <DataGridTextColumn Header="Publisher" Binding="{Binding Publisher}" Width="*" />
+        <DataGridTextColumn Header="Installed" Binding="{Binding InstallDate, StringFormat='{}{0:yyyy-MM-dd}'}" Width="90" />
+        <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="80" />
+        <DataGridTextColumn Header="Operating system" Binding="{Binding OsCaption}" Width="160" />
+        <DataGridTextColumn Header="Scan" Binding="{Binding ScanLabel}" Width="160" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+  </DockPanel>
+</Window>

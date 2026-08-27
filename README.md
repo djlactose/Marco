@@ -50,7 +50,33 @@ that only exist on some SKUs — Security Center on client Windows, BitLocker on
 Management classes on Windows 8 / Server 2012 and later — are reported as "not available" notes rather than
 failures.
 
-The itemization tool, HTML/SQLite export, AD browse, and saved-scan history are planned for later phases.
+---
+
+## Finding an installed application
+
+"Which PCs have Acme Reader, and what version?" is a cross-machine question, so it gets its own window —
+**Search apps…** in the toolbar, or Ctrl+Shift+F. Type part of the name as it appears in Programs and Features
+(case-insensitive substring), optionally narrow by publisher, and optionally filter on version — `< 120` answers
+"who is still on an old build". Results are one row per install: machine, address, application, version,
+publisher, install date, source and which scan it came from. Double-click a row to jump to that machine.
+The hit list exports to CSV and JSON.
+
+Three places to search:
+
+- **Current results** — the machines in the main window. No network traffic.
+- **Saved scan history** — every saved run in the scans folder, read from disk one at a time. Answers "who had it
+  last month" without rescanning.
+- **Scan now** — a real scan of the targets you give it that collects *only* installed software, then searches
+  the result. It replaces the main window's results (and asks first), and it is saved to history tagged
+  **Software** so it is never mistaken for a full inventory.
+
+Two details that keep the answer honest. Version comparison is numeric and component-wise, and it is lenient about
+the junk real version strings carry (`11.0.23.4 (x64)`, `2019.1`, `1.2.3.4-r2`); an entry whose version isn't a
+version is *excluded and counted*, not silently dropped. And the summary line reports how many of the machines
+searched actually had installed-software data — a host where the collector never ran is not evidence the
+application is absent.
+
+The itemization tool, HTML/SQLite export, and AD browse are planned for later phases.
 
 ---
 

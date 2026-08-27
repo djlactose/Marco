@@ -200,7 +200,10 @@ public sealed class Machine : ObservableBase
         IpAddresses.Add(address);
     }
 
-    private static long ComputeSortKey(string address)
+    /// <summary>Packs a dotted-quad into one sortable long so 10.0.0.2 orders before 10.0.0.10; anything that
+    /// isn't an IPv4 literal sorts last. Public so cross-machine views (the installed-software search) can order
+    /// rows the same way the results grid does, from an address alone.</summary>
+    public static long ComputeSortKey(string address)
     {
         var parts = address.Split('.');
         if (parts.Length != 4) return long.MaxValue;

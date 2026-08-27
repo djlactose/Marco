@@ -294,7 +294,14 @@ public partial class MainViewModel : ObservableObject
     private bool CanStart() => !IsRunning;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
-    private async Task StartScanAsync()
+    private Task StartScanAsync() => StartScanCoreAsync(null);
+
+    /// <summary>The scan itself. Kept separate from the command because the generated RelayCommand is fixed at
+    /// arity 0 (it has to match <see cref="CanStart"/>), while the installed-software search needs to start a run
+    /// with its own collector set.</summary>
+    /// <param name="collectorsOverride">Collector names to run instead of the checklist, for one run only — the
+    /// operator's checklist and its persisted overrides are untouched. Null means "use the checklist".</param>
+    private async Task StartScanCoreAsync(IReadOnlySet<string>? collectorsOverride)
     {
         List<ScanTarget> targets;
         List<string> ranges;
@@ -397,11 +404,13 @@ public partial class MainViewModel : ObservableObject
                 IsScanning = false;
             }
 
-            // Chain straight into inventory when requested (after discovery's own cleanup has run).
-            if (discoveryCompleted && AutoInventory && Machines.Any(m => m.IsAlive))
+            // Chain straight into inventory when requested (after discovery's own cleanup has run). A targeted run
+            // always chains, whatever the checkbox says: discovering hosts and then collecting nothing from them
+            // would make the run pointless.
+            if (discoveryCompleted && (AutoInventory || collectorsOverride is not null) && Machines.Any(m => m.IsAlive))
             {
-                await RunInventoryAsync(Machines.Where(m => m.IsAlive).ToList());
-                // RunInventoryAsync saved the run (phase Inventoried) on success; nothing more to do here.
+                await RunInventoryAsync(Machines.Where(m => m.IsAlive).ToList(), collectorsOverride: collectorsOverride);
+                // RunInventoryAsync saved the run on success; nothing more to do here.
             }
             else if (discoveryCompleted)
             {

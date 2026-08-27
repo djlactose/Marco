@@ -11,6 +11,10 @@
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI" FontSize="13">
 
+  <Window.InputBindings>
+    <KeyBinding Modifiers="Control+Shift" Key="F" Command="{Binding OpenSoftwareSearchCommand}" />
+  </Window.InputBindings>
+
   <DockPanel>
 
     <!-- Header -->
@@ -377,6 +381,9 @@
                         Margin="18,0,0,0" ToolTip="One collapsible section per CIDR / range you entered" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button Content="Search apps…" Command="{Binding OpenSoftwareSearchCommand}"
+                      ToolTip="Find which machines have an installed application (Ctrl+Shift+F)" />
+              <Separator Style="{x:Null}" Width="1" Background="{StaticResource BorderBrush}" Margin="6,2" />
               <Button Content="Inventory selected" Command="{Binding InventorySelectedCommand}" />
               <Button Content="Inventory alive" Command="{Binding InventoryAliveCommand}"
                       Background="{StaticResource AccentBrush}" Foreground="White" />
