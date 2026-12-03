@@ -29,6 +29,10 @@ public interface IRemoteRegistry : IDisposable
     /// false for StdRegProv). The install-date resolver uses this to decide whether to trust key timestamps.</summary>
     bool SupportsLastWriteTime { get; }
 
+    /// <summary>How the registry is being reached, for the run log: "local", "smb" or "wmi" (the slower StdRegProv
+    /// fallback). Null when nothing has been read.</summary>
+    string? Route => null;
+
     /// <summary>Enumerate the immediate subkeys of a path, returning each subkey's values. <paramref name="valueNames"/>
     /// limits which values are read (bandwidth). Returns empty if the base path is absent.</summary>
     IReadOnlyList<RegistryKeyData> EnumerateSubkeys(

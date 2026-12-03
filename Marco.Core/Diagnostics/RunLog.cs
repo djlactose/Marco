@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Marco.Core.Inventory;
 using Marco.Core.Storage;
 
 namespace Marco.Core.Diagnostics;
@@ -29,8 +30,8 @@ public sealed class RunLog
         catch { _fileMutex = null; } // best effort without the cross-process lock
     }
 
-    public void ScanStarted(IReadOnlyList<string> ranges, int targetCount)
-        => Write("scan_started", new { ranges, targetCount });
+    public void ScanStarted(IReadOnlyList<string> ranges, int targetCount, int concurrency)
+        => Write("scan_started", new { ranges, targetCount, concurrency });
 
     public void ScanFinished(int alive, int unreachable, double seconds)
         => Write("scan_finished", new { alive, unreachable, seconds });
@@ -38,8 +39,23 @@ public sealed class RunLog
     public void ScanCancelled(int alive, int unreachable, int completed, int total, double seconds)
         => Write("scan_cancelled", new { alive, unreachable, completed, total, seconds });
 
-    public void InventoryAttempt(string host, bool authenticated, string status, string? credentialLabel)
-        => Write("inventory", new { host, authenticated, status, credentialLabel });
+    /// <summary>One host's inventory outcome. Timings say how long the connection and each collector took and how the
+    /// registry was read ("wmi" is the slow fallback), so a slow host can be explained afterwards.</summary>
+    public void InventoryAttempt(string host, InventoryOutcome outcome)
+        => Write("inventory", new
+        {
+            host,
+            authenticated = outcome.Authenticated,
+            status = outcome.Status.ToString(),
+            credentialLabel = outcome.CredentialLabel,
+            timings = outcome.Timings is not { } t ? null : new
+            {
+                connectMs = t.ConnectMs,
+                totalMs = t.TotalMs,
+                registry = t.RegistryRoute,
+                collectorMs = t.CollectorMs,
+            },
+        });
 
     public void Note(string message) => Write("note", new { message });
 

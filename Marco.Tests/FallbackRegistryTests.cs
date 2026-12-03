@@ -53,4 +53,19 @@ public class FallbackRegistryTests
 
         Assert.Contains("S-1-5-21-1", names);
     }
+
+    [Fact]
+    public void Route_IsTheOneActuallyUsed()
+    {
+        var fallback = new FakeRemoteRegistry { Route = "wmi" };
+        var working = new FallbackRemoteRegistry(new FakeRemoteRegistry { Route = "smb" }, fallback);
+        var broken = new FallbackRemoteRegistry(new FakeRemoteRegistry { Route = "smb", ThrowOnAccess = true }, fallback);
+        Assert.Null(working.Route); // nothing read yet
+
+        working.GetSubKeyNames(RegistryRoot.Users, "");
+        broken.GetSubKeyNames(RegistryRoot.Users, "");
+
+        Assert.Equal("smb", working.Route);
+        Assert.Equal("wmi", broken.Route);
+    }
 }

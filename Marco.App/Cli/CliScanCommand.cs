@@ -107,7 +107,7 @@ public static class CliScanCommand
                 ? new HashSet<string>(names, StringComparer.OrdinalIgnoreCase)
                 : null;
 
-            runLog.ScanStarted(ranges, scanTargets.Count);
+            runLog.ScanStarted(ranges, scanTargets.Count, settings.EffectiveDiscoveryConcurrency);
             runLog.CliScan("started", new { targets = scanTargets.Count, client = client?.Name, inventory = !options.NoInventory });
 
             var session = new HeadlessScanSession(
@@ -117,8 +117,9 @@ public static class CliScanCommand
                 InventoryFactory.CreateSnmpRunner(),
                 Log);
             var result = await session.RunAsync(scanTargets, settings, candidates, enabled,
-                inventory: !options.NoInventory, includeUnreachable: false, ct).ConfigureAwait(false);
-            runLog.ScanFinished(result.Alive, result.Unreachable, 0);
+                inventory: !options.NoInventory, includeUnreachable: false, ct,
+                onInventoried: (m, outcome) => runLog.InventoryAttempt(m.Address, outcome)).ConfigureAwait(false);
+            runLog.ScanFinished(result.Alive, result.Unreachable, result.DiscoverySeconds);
 
             // Build the document once; write outputs.
             var meta = new ScanMetadata(DateTime.Now, Environment.UserName, ranges,

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Marco.Core.Inventory;
 using Marco.Core.Model;
 using Marco.Core.Targets;
@@ -33,8 +34,10 @@ public sealed class HeadlessScanSession
         _log = log;
     }
 
-    public sealed record Result(IReadOnlyList<Machine> Machines, int Alive, int Unreachable, int Authenticated, int Skipped);
+    public sealed record Result(IReadOnlyList<Machine> Machines, int Alive, int Unreachable, int Authenticated, int Skipped,
+        double DiscoverySeconds);
 
+    /// <param name="onInventoried">Called from worker threads as each attempted host finishes, e.g. for the run log.</param>
     public async Task<Result> RunAsync(
         IReadOnlyList<ScanTarget> targets,
         ScanSettings settings,
@@ -42,11 +45,13 @@ public sealed class HeadlessScanSession
         ISet<string>? enabledCollectors,
         bool inventory,
         bool includeUnreachable,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<Machine, InventoryOutcome>? onInventoried = null)
     {
         var machines = new List<Machine>();
         var gate = new object();
         int lastReported = 0;
+        var discovery = Stopwatch.StartNew();
         await _controller.RunDiscoveryAsync(targets, settings, targets.Count, includeUnreachable,
             m => { lock (gate) machines.Add(m); },
             new Progress<ScanProgress>(p =>
@@ -58,6 +63,7 @@ public sealed class HeadlessScanSession
                 }
             }),
             pause: null, ct).ConfigureAwait(false);
+        discovery.Stop();
 
         int alive = machines.Count(m => m.IsAlive);
         int unreachable = machines.Count - alive;
@@ -96,6 +102,7 @@ public sealed class HeadlessScanSession
                         var runner = isSnmp ? _snmp! : isLinux ? _linux : _windows;
                         var outcome = await runner.InventoryAsync(m, applicable, null, enabledCollectors, token).ConfigureAwait(false);
                         if (outcome.Authenticated) Interlocked.Increment(ref authenticated);
+                        onInventoried?.Invoke(m, outcome);
                     }
                 }
                 int n = Interlocked.Increment(ref done);
@@ -106,6 +113,6 @@ public sealed class HeadlessScanSession
             Marco.Core.Printing.PrintServerQueueLinker.Link(machines);
         }
 
-        return new Result(machines, alive, unreachable, authenticated, skipped);
+        return new Result(machines, alive, unreachable, authenticated, skipped, discovery.Elapsed.TotalSeconds);
     }
 }

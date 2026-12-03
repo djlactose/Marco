@@ -24,7 +24,8 @@ public sealed record CredentialCandidate(
 }
 
 /// <summary>Result of an inventory pass against a host.</summary>
-public sealed record InventoryOutcome(bool Authenticated, string? CredentialLabel, MachineStatus Status, string? Detail);
+public sealed record InventoryOutcome(
+    bool Authenticated, string? CredentialLabel, MachineStatus Status, string? Detail, InventoryTimings? Timings = null);
 
 /// <summary>The inventory-pass contract shared by the Windows (WMI) and Linux (SSH) runners, so a caller can hold
 /// either behind one type (the headless CLI routing loop). The signature both runners already expose.</summary>
@@ -90,6 +91,7 @@ public sealed class InventoryRunner : IInventoryRunner
     {
         machine.ConnectFailure = ConnectFailure.None;
         machine.ConnectFailureLocalAccount = false;
+        var clock = new InventoryClock();
 
         var ordered = OrderCandidates(machine.Address, candidates, perHostOverrides);
         if (ordered.Count == 0)
@@ -97,7 +99,7 @@ public sealed class InventoryRunner : IInventoryRunner
             machine.Status = MachineStatus.AuthFailed;
             machine.StatusDetail = "No credentials configured.";
             machine.ConnectFailure = ConnectFailure.NoCredentials;
-            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
         }
 
         IWmiSession? session = null;
@@ -131,7 +133,7 @@ public sealed class InventoryRunner : IInventoryRunner
                 machine.StatusDetail = wex.Message;
                 machine.ConnectFailure = wex.Kind == WmiFailureKind.Timeout
                     ? ConnectFailure.Timeout : ConnectFailure.Unreachable;
-                return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+                return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
             }
         }
 
@@ -143,9 +145,10 @@ public sealed class InventoryRunner : IInventoryRunner
                 ? ConnectFailure.AccessDenied : ConnectFailure.AuthFailed;
             machine.ConnectFailureLocalAccount = lastAuthCandidate is not null
                 && IsLocalAccount(lastAuthCandidate.Credential, machine);
-            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
         }
 
+        clock.Connected();
         Remember(machine.Address, winner.Label);
 
         using (session)
@@ -161,6 +164,7 @@ public sealed class InventoryRunner : IInventoryRunner
 
                 machine.CurrentActivity = $"Collecting {collector.Name}…";
                 machine.SetCollector(collector.Name, CollectorStatus.NotRun);
+                using var lap = clock.Collector(collector.Name);
                 try
                 {
                     await collector.CollectAsync(context, machine, ct).ConfigureAwait(false);
@@ -186,7 +190,7 @@ public sealed class InventoryRunner : IInventoryRunner
                 : ok > 0 ? MachineStatus.Partial
                 : MachineStatus.Error;
             machine.StatusDetail = failed == 0 ? null : $"{failed} collector(s) failed.";
-            return new InventoryOutcome(true, winner.Label, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(true, winner.Label, machine.Status, machine.StatusDetail, clock.Stop(registry.Route));
         }
     }
 

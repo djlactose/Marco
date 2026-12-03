@@ -317,7 +317,7 @@ public partial class MainViewModel
                 {
                     Interlocked.Decrement(ref inFlight);
                 }
-                _runLog.InventoryAttempt(m.Address, outcome.Authenticated, outcome.Status.ToString(), outcome.CredentialLabel);
+                _runLog.InventoryAttempt(m.Address, outcome);
 
                 // Raise collection change notifications on the UI thread so the detail view re-renders.
                 // Async, and null-tolerant: a straggler from an abandoned Stop drain must never block on

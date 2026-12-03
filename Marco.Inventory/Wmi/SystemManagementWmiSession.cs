@@ -15,6 +15,9 @@ public sealed class SystemManagementWmiSession : IWmiSession
     private readonly WmiCredential? _credential;
     private readonly ConnectionOptions? _options;
     private readonly Dictionary<string, ManagementScope> _scopes = new(StringComparer.OrdinalIgnoreCase);
+    // Empty in-parameter objects per namespace|class|method (null: the method takes none). Fetching one is a round
+    // trip to the target, which a registry read over StdRegProv would otherwise repeat on each of its many calls.
+    private readonly Dictionary<string, ManagementBaseObject?> _inParams = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _timeoutSeconds;
     private bool _disposed;
 
@@ -62,20 +65,37 @@ public sealed class SystemManagementWmiSession : IWmiSession
 
     private ManagementScope GetScope(string @namespace)
     {
-        if (_scopes.TryGetValue(@namespace, out var cached)) return cached;
+        // Locked because the StdRegProv fallback calls in from several threads. Holding it while connecting is
+        // deliberate: the others need that same connection.
+        lock (_scopes)
+        {
+            if (_scopes.TryGetValue(@namespace, out var cached)) return cached;
 
-        var path = IsLocal(Host) ? @namespace : $"\\\\{Host}\\{@namespace}";
-        var scope = new ManagementScope(path, _options);
-        try
-        {
-            scope.Connect();
+            var path = IsLocal(Host) ? @namespace : $"\\\\{Host}\\{@namespace}";
+            var scope = new ManagementScope(path, _options);
+            try
+            {
+                scope.Connect();
+            }
+            catch (Exception ex)
+            {
+                throw Translate(ex);
+            }
+            _scopes[@namespace] = scope;
+            return scope;
         }
-        catch (Exception ex)
+    }
+
+    /// <summary>A blank parameter object for a class method, copied from the cached one.</summary>
+    private ManagementBaseObject? NewInParams(ManagementClass cls, string @namespace, string methodName)
+    {
+        var key = $"{@namespace}|{cls.Path.ClassName}|{methodName}";
+        lock (_inParams)
         {
-            throw Translate(ex);
+            if (!_inParams.TryGetValue(key, out var template))
+                _inParams[key] = template = cls.GetMethodParameters(methodName);
+            return (ManagementBaseObject?)template?.Clone();
         }
-        _scopes[@namespace] = scope;
-        return scope;
     }
 
     public Task<IReadOnlyList<WmiObject>> QueryAsync(string @namespace, string wql, CancellationToken ct)
@@ -110,9 +130,9 @@ public sealed class SystemManagementWmiSession : IWmiSession
             try
             {
                 using var cls = new ManagementClass(scope, new ManagementPath(className), null);
-                using var inParams = cls.GetMethodParameters(methodName);
+                using var inParams = NewInParams(cls, @namespace, methodName);
                 foreach (var (k, v) in args)
-                    inParams[k] = v;
+                    inParams![k] = v;
                 using var outParams = cls.InvokeMethod(methodName, inParams, null);
                 return outParams is null ? null : ToWmiObject(outParams);
             }
@@ -212,7 +232,12 @@ public sealed class SystemManagementWmiSession : IWmiSession
     {
         if (_disposed) return;
         _disposed = true;
-        _scopes.Clear();
+        lock (_scopes) _scopes.Clear();
+        lock (_inParams)
+        {
+            foreach (var template in _inParams.Values) template?.Dispose();
+            _inParams.Clear();
+        }
         // Note: the credential's SecureString is owned by the credential store (shared across hosts), not disposed here.
     }
 }

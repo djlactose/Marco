@@ -60,6 +60,7 @@ public sealed class LinuxInventoryRunner : IInventoryRunner
     {
         machine.ConnectFailure = ConnectFailure.None;
         machine.ConnectFailureLocalAccount = false;
+        var clock = new InventoryClock();
 
         var ordered = OrderCandidates(machine.Address, candidates, perHostOverrides)
             .Where(c => !c.Credential.UseCurrentToken && !string.IsNullOrEmpty(c.Credential.Username))
@@ -69,7 +70,7 @@ public sealed class LinuxInventoryRunner : IInventoryRunner
             machine.Status = MachineStatus.AuthFailed;
             machine.StatusDetail = "No username/password credentials for SSH (a current-session token can't be used).";
             machine.ConnectFailure = ConnectFailure.NoCredentials;
-            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
         }
 
         ISshSession? session = null;
@@ -106,7 +107,7 @@ public sealed class LinuxInventoryRunner : IInventoryRunner
                 machine.Status = MachineStatus.Unreachable;
                 machine.StatusDetail = $"SSH: {ex.Message}";
                 machine.ConnectFailure = ConnectFailure.SshUnreachable;
-                return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+                return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
             }
         }
 
@@ -115,9 +116,10 @@ public sealed class LinuxInventoryRunner : IInventoryRunner
             machine.Status = MachineStatus.AuthFailed;
             machine.StatusDetail = lastAuthDetail ?? "SSH authentication failed for all credential sets.";
             machine.ConnectFailure = ConnectFailure.SshAuthFailed;
-            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
         }
 
+        clock.Connected();
         Remember(machine.Address, winner.Label);
 
         using (session)
@@ -129,6 +131,7 @@ public sealed class LinuxInventoryRunner : IInventoryRunner
                 ct.ThrowIfCancellationRequested();
                 machine.CurrentActivity = $"Collecting {name}…";
                 machine.SetCollector(name, CollectorStatus.NotRun);
+                using var lap = clock.Collector(name);
                 try { body(); machine.SetCollector(name, CollectorStatus.Ok); ok++; }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { machine.SetCollector(name, CollectorStatus.Failed, ex.Message); failed++; }
@@ -147,7 +150,7 @@ public sealed class LinuxInventoryRunner : IInventoryRunner
             machine.RefreshCounts();
             machine.Status = failed == 0 ? MachineStatus.Done : ok > 0 ? MachineStatus.Partial : MachineStatus.Error;
             machine.StatusDetail = failed == 0 ? null : $"{failed} collector(s) failed.";
-            return new InventoryOutcome(true, winner.Label, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(true, winner.Label, machine.Status, machine.StatusDetail, clock.Stop());
         }
     }
 

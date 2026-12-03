@@ -25,8 +25,12 @@ public sealed class NameResolver : INameResolver
         string? name = null, fqdn = null, domain = null, mac = null;
         bool nbnsResponded = false;
 
+        // Asked together: a host with no DNS name would otherwise wait out the DNS timeout before NBNS even starts.
+        var dnsTask = ReverseDnsAsync(address, ct);
+        var nbnsTask = NbnsAsync(address, ct);
+
         // 1. Reverse DNS (hard timeout). A DNS name is NOT a NetBIOS signal — many non-Windows devices have one.
-        var host = await ReverseDnsAsync(address, ct).ConfigureAwait(false);
+        var host = await dnsTask.ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(host))
         {
             fqdn = host;
@@ -35,23 +39,22 @@ public sealed class NameResolver : INameResolver
 
         // 2. NBNS node status — fills the gaps DNS didn't (name, domain, MAC) and, crucially, tells the
         //    classifier a NetBIOS stack answered.
-        if (IPAddress.TryParse(address, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork)
+        if (await nbnsTask.ConfigureAwait(false) is { } nb)
         {
-            try
-            {
-                var nb = await NbnsNodeStatusAsync(ip, _nbnsTimeoutMs, ct).ConfigureAwait(false);
-                if (nb is not null)
-                {
-                    nbnsResponded = true;
-                    name ??= nb.Name;
-                    domain ??= nb.Domain;
-                    mac ??= nb.Mac;
-                }
-            }
-            catch { /* NetBIOS disabled / filtered — expected on modern networks */ }
+            nbnsResponded = true;
+            name ??= nb.Name;
+            domain ??= nb.Domain;
+            mac ??= nb.Mac;
         }
 
         return new NameResult(name, fqdn, domain, mac, nbnsResponded);
+    }
+
+    private async Task<NbnsResult?> NbnsAsync(string address, CancellationToken ct)
+    {
+        if (!IPAddress.TryParse(address, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork) return null;
+        try { return await NbnsNodeStatusAsync(ip, _nbnsTimeoutMs, ct).ConfigureAwait(false); }
+        catch { return null; } // NetBIOS disabled / filtered — expected on modern networks
     }
 
     private async Task<string?> ReverseDnsAsync(string address, CancellationToken ct)
@@ -61,6 +64,10 @@ public sealed class NameResolver : INameResolver
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(_dnsTimeoutMs);
             var lookup = Dns.GetHostEntryAsync(address);
+            // A lookup that fails after we stopped waiting is still an expected "no such host". Unobserved, it would
+            // surface later in the run log as a crash.
+            _ = lookup.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             var completed = await Task.WhenAny(lookup, Task.Delay(_dnsTimeoutMs, cts.Token)).ConfigureAwait(false);
             if (completed == lookup && lookup.IsCompletedSuccessfully)
             {

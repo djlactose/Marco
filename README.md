@@ -28,7 +28,8 @@ in a sortable, filterable grid and export to CSV and JSON.
   and physical cards that are unplugged or have no IP configuration), and
   **installed software** from the registry uninstall keys (64-bit, 32-bit, per-user), deduplicated to match
   Programs and Features. Software reads use the SMB/Remote-Registry path when available and fall back to
-  StdRegProv-over-WMI when it isn't (e.g. over a VPN, or when the Remote Registry service is off).
+  StdRegProv-over-WMI when it isn't (e.g. over a VPN, or when the Remote Registry service is off). The
+  fallback is slower and cannot see key timestamps, so some install dates stay blank.
   - **Updates & servicing:** installed hotfixes, feature release (22H2/24H2…) and full build incl. UBR,
     pending-reboot flags (servicing stack, Windows Update, file renames, computer rename, domain join), WSUS /
     Automatic Updates policy.
@@ -354,7 +355,9 @@ and provenance attestations are the verification story.
   sent anywhere** — the request carries only a `Marco/<version>` user agent. Failures are silent (logged to the
   run log) so blocked networks lose nothing. Set `MARCO_NO_UPDATE=1` to disable all outbound calls.
 - A local **run log** (`Marco.Data\logs\runlog.jsonl`) records targets, timestamps, operator, and success/failure
-  counts for access attribution — never credentials.
+  counts for access attribution — never credentials. For each inventoried host it also records how long the
+  connection and each collector took, and how the registry was read (`smb`, `local`, or the slower `wmi` fallback), so
+  a slow host can be explained afterwards.
 
 ---
 

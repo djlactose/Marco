@@ -22,6 +22,8 @@ public sealed partial class RemoteRegistry : IRemoteRegistry
 
     public bool SupportsLastWriteTime => true;
 
+    public string Route => _isLocal ? "local" : "smb";
+
     public RemoteRegistry(string host, WmiCredential? credential)
     {
         _host = host;

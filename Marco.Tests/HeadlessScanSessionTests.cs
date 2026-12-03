@@ -52,8 +52,12 @@ public class HeadlessScanSessionTests
         var creds = Creds(("win", CredentialKind.Windows), ("ssh", CredentialKind.Linux));
 
         // The controller emits Machines with DeviceType Unknown (classification off) → treated as Windows.
+        var reported = new System.Collections.Concurrent.ConcurrentBag<string>();
         var result = await session.RunAsync(Targets("10.0.0.1", "10.0.0.2"), Settings(), creds, null,
-            inventory: true, includeUnreachable: false, default);
+            inventory: true, includeUnreachable: false, default,
+            onInventoried: (m, o) => reported.Add($"{m.Address} {o.CredentialLabel}"));
+
+        Assert.Equal(new[] { "10.0.0.1 win", "10.0.0.2 win" }, reported.Order()); // each attempt reaches the run log once
 
         Assert.Equal(2, result.Alive);
         Assert.Equal(2, windows.Seen.Count); // both non-Linux hosts went to the Windows runner

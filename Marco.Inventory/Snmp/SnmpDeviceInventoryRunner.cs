@@ -85,6 +85,7 @@ public sealed class SnmpDeviceInventoryRunner : IInventoryRunner
     {
         machine.ConnectFailure = ConnectFailure.None;
         machine.ConnectFailureLocalAccount = false;
+        var clock = new InventoryClock();
         bool isPrinter = machine.DeviceType == DeviceType.Printer;
 
         var ordered = OrderCandidates(machine.Address, candidates, perHostOverrides)
@@ -114,6 +115,7 @@ public sealed class SnmpDeviceInventoryRunner : IInventoryRunner
                 break; // the device refuses UDP 161 outright — no community will help
             }
         }
+        clock.Connected();
         if (winner is not null) Remember(machine.Address, winner.Label);
 
         ISnmpSession? session = winner is null || probe is null ? null
@@ -138,6 +140,7 @@ public sealed class SnmpDeviceInventoryRunner : IInventoryRunner
             }
             machine.CurrentActivity = $"Collecting {name}…";
             machine.SetCollector(name, CollectorStatus.NotRun);
+            using var lap = clock.Collector(name);
             try { await body().ConfigureAwait(false); machine.SetCollector(name, CollectorStatus.Ok); ok++; }
             catch (OperationCanceledException) { throw; }
             catch (IppException ex) { machine.SetCollector(name, CollectorStatus.NotSupported, ex.Message); skipped++; }
@@ -198,7 +201,7 @@ public sealed class SnmpDeviceInventoryRunner : IInventoryRunner
                     : "No SNMP v1/v2c response (disabled, firewalled, or wrong community string)";
             machine.StatusDetail = isPrinter && _ipp is not null ? $"{why}, and no IPP on port 631." : why + ".";
             if (ordered.Count == 0 && !snmpDisabled) machine.ConnectFailure = ConnectFailure.NoCredentials;
-            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail);
+            return new InventoryOutcome(false, null, machine.Status, machine.StatusDetail, clock.Stop());
         }
 
         machine.LastScanned = DateTime.Now;
@@ -210,7 +213,7 @@ public sealed class SnmpDeviceInventoryRunner : IInventoryRunner
         if (session is null) notes.Add("SNMP did not answer; printer data is from IPP only.");
         else if (skipped > 0 && isPrinter && !ippAnswered) notes.Add("IPP (port 631) not available.");
         machine.StatusDetail = notes.Count == 0 ? null : string.Join(" ", notes);
-        return new InventoryOutcome(true, winner?.Label ?? IppCredentialLabel, machine.Status, machine.StatusDetail);
+        return new InventoryOutcome(true, winner?.Label ?? IppCredentialLabel, machine.Status, machine.StatusDetail, clock.Stop());
     }
 
     /// <summary>Per-host scratch shared by the groups.</summary>

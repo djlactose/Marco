@@ -14,6 +14,8 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        Marco.Core.Scanning.ConcurrencyLimits.RaiseThreadPoolMinimum(); // both the UI and the CLI scan from here
+
         if (args.Length > 0 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
             return RunCli(args.Skip(1).ToArray());
 

@@ -87,7 +87,7 @@ public sealed class PeripheralsCollector : IInventoryCollector
             machine.Gpus = gpus;
 
             // AdapterRAM is a 32-bit field and caps at 4 GB; the display class key carries the real size (QWORD),
-            // readable over the SMB registry path. Best-effort.
+            // read from the registry. Best-effort.
             try
             {
                 var keys = context.Registry.EnumerateSubkeys(RegistryRoot.LocalMachine, DisplayClassKey,

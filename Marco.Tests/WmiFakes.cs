@@ -71,7 +71,10 @@ internal sealed class FakeWmiSession : IWmiSession
 
     public Task<WmiObject?> InvokeAsync(string ns, string cls, string method,
         IReadOnlyDictionary<string, object?> args, CancellationToken ct)
-        => Task.FromResult<WmiObject?>(null);
+        => Task.Run(() => OnInvoke?.Invoke(method, args));
+
+    /// <summary>Answers class method calls (StdRegProv) by method name and arguments, possibly from several threads.</summary>
+    public Func<string, IReadOnlyDictionary<string, object?>, WmiObject?>? OnInvoke { get; init; }
 
     /// <summary>Answers instance method calls by key value (e.g. a DeviceID); unset behaves like an old Windows
     /// without the method.</summary>
@@ -113,6 +116,7 @@ internal sealed class FakeWmiSessionFactory : IWmiSessionFactory
 internal sealed class FakeRemoteRegistry : IRemoteRegistry
 {
     public bool SupportsLastWriteTime { get; init; } = true;
+    public string? Route { get; init; }
     public Dictionary<string, List<RegistryKeyData>> Subkeys { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, List<string>> SubkeyNames { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, Dictionary<string, object?>> KeyValues { get; } = new(StringComparer.OrdinalIgnoreCase);

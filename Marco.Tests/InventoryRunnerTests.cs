@@ -36,6 +36,19 @@ public class InventoryRunnerTests
         => users.Select(u => new CredentialCandidate(u, new WmiCredential { Username = u })).ToList();
 
     [Fact]
+    public async Task Outcome_CarriesTimingsForEveryCollectorThatRan_AndTheRegistryRoute()
+    {
+        var runner = new InventoryRunner(AcceptAll(), new FakeRemoteRegistryFactory(new FakeRemoteRegistry { Route = "wmi" }),
+            new IInventoryCollector[] { new TestCollector("B"), new TestCollector("Off"), new TestCollector("A", toThrow: new InvalidOperationException()) });
+
+        var t = (await runner.InventoryAsync(new Machine("10.0.0.1"), Creds("token"), null, new HashSet<string> { "A", "B" }, default)).Timings!;
+
+        Assert.Equal(new[] { "B", "A" }, t.CollectorMs.Keys); // a failed collector is timed too, a disabled one is not
+        Assert.Equal("wmi", t.RegistryRoute);
+        Assert.InRange(t.ConnectMs, 0, t.TotalMs);
+    }
+
+    [Fact]
     public async Task AllCollectorsSucceed_StatusDone()
     {
         var m = new Machine("10.0.0.1");

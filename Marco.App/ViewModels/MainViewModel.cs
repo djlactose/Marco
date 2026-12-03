@@ -396,7 +396,7 @@ public partial class MainViewModel : ObservableObject
                 // Gen-gated: a report from a run this VM has since moved past must not touch the UI.
                 var progress = new Progress<ScanProgress>(p => { if (_runGeneration == gen) OnProgress(p); });
                 _flushTimer.Start();
-                _runLog.ScanStarted(ranges, targets.Count);
+                _runLog.ScanStarted(ranges, targets.Count, settings.EffectiveDiscoveryConcurrency);
 
                 StatusLine = $"Scanning {targets.Count:N0} addresses…";
                 await Task.Run(() => _controller.RunDiscoveryAsync(

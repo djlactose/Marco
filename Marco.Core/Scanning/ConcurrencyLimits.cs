@@ -14,11 +14,11 @@ namespace Marco.Core.Scanning;
 /// inventory's DCOM/SSH sockets, other Marco windows, and everything else on the box.</item>
 /// <item><b>Thread pool (soft).</b> Dead hosts cost no pool thread (ping and connect are overlapped I/O), but
 /// an alive host blocks one during enrichment — reverse DNS runs <c>getnameinfo</c> on a pool thread and
-/// <c>SendARP</c> runs in <c>Task.Run</c> — and every WMI/SSH inventory call blocks one outright. The pool
-/// starts at <see cref="Environment.ProcessorCount"/> workers and injects only ~1–2/s when starved, so past a
-/// point more concurrency starves the continuations and makes the scan slower. 16× per logical processor keeps
-/// the worst case reachable within tens of seconds and never caps a 2-core box below the historical default
-/// of 32. (<c>ThreadPool.GetMaxThreads</c> is 32,767 and not a useful bound.)</item>
+/// <c>SendARP</c> runs in <c>Task.Run</c> — and every WMI/SSH inventory call blocks one outright. Left alone, the
+/// pool starts at <see cref="Environment.ProcessorCount"/> workers and injects only ~1–2/s when starved, so
+/// <see cref="RaiseThreadPoolMinimum"/> lets it start enough for the cap straight away. 16× per logical processor
+/// keeps that number of mostly blocked threads in proportion to the machine and never caps a 2-core box below the
+/// historical default of 32. (<c>ThreadPool.GetMaxThreads</c> is 32,767 and not a useful bound.)</item>
 /// </list>
 /// The probe count is a constant worst case rather than read from live settings so the displayed cap doesn't
 /// move when "Classify device type" is toggled. Inputs are explicit on <see cref="Compute"/> so tests can pin
@@ -44,6 +44,15 @@ public static class ConcurrencyLimits
 
     /// <summary>The cap for this machine.</summary>
     public static int Max { get; } = Compute(Environment.ProcessorCount);
+
+    /// <summary>Let the thread pool start as many workers as a scan at <see cref="Max"/> can block at once, instead of
+    /// adding one or two a second: one per host, and as many again for the registry fallback's helpers. Threads are
+    /// still created only when there is work for them. Call once at startup, before either the UI or the CLI scans.</summary>
+    public static void RaiseThreadPoolMinimum()
+    {
+        ThreadPool.GetMinThreads(out int workers, out int io);
+        ThreadPool.SetMinThreads(Math.Max(workers, Max * 2), io);
+    }
 
     /// <summary>One or two sentences saying what <see cref="Max"/> is and why — for the UI tooltip.</summary>
     public static string Explanation { get; } = Explain(Environment.ProcessorCount);

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Marco.Core.Diagnostics;
+using Marco.Core.Inventory;
+using Marco.Core.Model;
 using Xunit;
 
 namespace Marco.Tests;
@@ -25,6 +27,36 @@ public class RunLogTests
             var data = root.GetProperty("data");
             Assert.Equal(3, data.GetProperty("alive").GetInt32());
             Assert.Equal(254, data.GetProperty("total").GetInt32());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void InventoryAttempt_WritesOutcomeAndTimings()
+    {
+        var path = TempLog();
+        try
+        {
+            var log = new RunLog(path, "tester");
+            var timings = new InventoryTimings(120, 9500, new Dictionary<string, long> { ["InstalledSoftware"] = 9000 }, "wmi");
+            log.InventoryAttempt("10.0.0.1", new InventoryOutcome(true, "Domain admin", MachineStatus.Done, null, timings));
+            log.InventoryAttempt("10.0.0.2", new InventoryOutcome(false, null, MachineStatus.Alive, "No credentials."));
+
+            var lines = File.ReadAllLines(path);
+            using var timed = JsonDocument.Parse(lines[0]);
+            var data = timed.RootElement.GetProperty("data");
+            Assert.Equal("10.0.0.1", data.GetProperty("host").GetString());
+            Assert.True(data.GetProperty("authenticated").GetBoolean());
+            Assert.Equal("Done", data.GetProperty("status").GetString());
+            Assert.Equal("Domain admin", data.GetProperty("credentialLabel").GetString());
+            var t = data.GetProperty("timings");
+            Assert.Equal(120, t.GetProperty("connectMs").GetInt64());
+            Assert.Equal(9500, t.GetProperty("totalMs").GetInt64());
+            Assert.Equal("wmi", t.GetProperty("registry").GetString());
+            Assert.Equal(9000, t.GetProperty("collectorMs").GetProperty("InstalledSoftware").GetInt64());
+
+            using var untimed = JsonDocument.Parse(lines[1]);
+            Assert.Equal(JsonValueKind.Null, untimed.RootElement.GetProperty("data").GetProperty("timings").ValueKind);
         }
         finally { File.Delete(path); }
     }

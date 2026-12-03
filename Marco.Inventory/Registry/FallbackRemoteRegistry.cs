@@ -12,6 +12,7 @@ public sealed class FallbackRemoteRegistry : IRemoteRegistry
     private readonly IRemoteRegistry _primary;
     private readonly IRemoteRegistry _fallback;
     private bool _primaryFailed;
+    private bool _used;
 
     public FallbackRemoteRegistry(IRemoteRegistry primary, IRemoteRegistry fallback)
     {
@@ -22,8 +23,11 @@ public sealed class FallbackRemoteRegistry : IRemoteRegistry
     /// <summary>Reflects whichever path is actually in use — false once we've fallen back to StdRegProv.</summary>
     public bool SupportsLastWriteTime => !_primaryFailed && _primary.SupportsLastWriteTime;
 
+    public string? Route => !_used ? null : _primaryFailed ? _fallback.Route : _primary.Route;
+
     private T Run<T>(Func<IRemoteRegistry, T> op)
     {
+        _used = true;
         if (!_primaryFailed)
         {
             try { return op(_primary); }
