@@ -29,6 +29,7 @@ public sealed class CsvExporter
         written.Add(WriteProfiles(doc, Path.Combine(directory, "profiles.csv")));
         written.Add(WriteMonitors(doc, Path.Combine(directory, "monitors.csv")));
         written.Add(WriteGpus(doc, Path.Combine(directory, "gpus.csv")));
+        written.Add(WriteCards(doc, Path.Combine(directory, "cards.csv")));
         written.Add(WritePrinters(doc, Path.Combine(directory, "printers.csv")));
         written.Add(WritePrinterDevices(doc, Path.Combine(directory, "printer-devices.csv")));
         written.Add(WritePrinterSupplies(doc, Path.Combine(directory, "printer-supplies.csv")));
@@ -109,13 +110,16 @@ public sealed class CsvExporter
     private string WriteAdapters(ScanDocument doc, string path)
     {
         var sb = new StringBuilder();
-        Row(sb, "MachineAddress", "MachineName", "Adapter", "MAC", "Speed_Mbps", "IPs", "Subnet", "Gateway", "DNS", "DHCP");
+        Row(sb, "MachineAddress", "MachineName", "Adapter", "MAC", "Speed_Mbps", "IPs", "Subnet", "Gateway", "DNS", "DHCP", "Type", "Bus", "Status");
         foreach (var m in doc.Machines)
             foreach (var a in m.Adapters)
                 Row(sb, m.Address, m.Name, a.Name, a.Mac,
                     a.SpeedBps > 0 ? (a.SpeedBps / 1_000_000).ToString(CultureInfo.InvariantCulture) : "",
                     string.Join(" ", a.IpAddresses), a.SubnetMask, a.Gateway,
-                    string.Join(" ", a.DnsServers), a.DhcpEnabled ? "Yes" : "No");
+                    string.Join(" ", a.DnsServers),
+                    // Cards listed without an IP configuration never had their DHCP setting read.
+                    a.LinkStatus is not null && a.IpAddresses.Count == 0 ? "" : a.DhcpEnabled ? "Yes" : "No",
+                    a.Medium, a.Bus, a.LinkStatus);
         return Write(path, sb);
     }
 
@@ -206,11 +210,11 @@ public sealed class CsvExporter
     private string WriteMonitors(ScanDocument doc, string path)
     {
         var sb = new StringBuilder();
-        Row(sb, "MachineAddress", "MachineName", "Manufacturer", "Model", "Serial", "ProductCode", "Year", "Week", "Diagonal_in", "Active");
+        Row(sb, "MachineAddress", "MachineName", "Manufacturer", "Model", "Serial", "ProductCode", "Year", "Week", "Diagonal_in", "Active", "Connection");
         foreach (var m in doc.Machines)
             foreach (var mon in m.Monitors ?? Array.Empty<Marco.Core.Model.MonitorEntry>())
                 Row(sb, m.Address, m.Name, mon.Manufacturer, mon.Model, mon.Serial, mon.ProductCode, Num(mon.Year), Num(mon.Week),
-                    mon.DiagonalInches?.ToString("0.#", CultureInfo.InvariantCulture), YesNo(mon.Active));
+                    mon.DiagonalInches?.ToString("0.#", CultureInfo.InvariantCulture), YesNo(mon.Active), mon.Connection);
         return Write(path, sb);
     }
 
@@ -221,6 +225,19 @@ public sealed class CsvExporter
         foreach (var m in doc.Machines)
             foreach (var g in m.Gpus ?? Array.Empty<Marco.Core.Model.GpuInfo>())
                 Row(sb, m.Address, m.Name, g.Name, Gb(g.VramBytes), g.DriverVersion, Date(g.DriverDate), g.Resolution);
+        return Write(path, sb);
+    }
+
+    private string WriteCards(ScanDocument doc, string path)
+    {
+        var sb = new StringBuilder();
+        Row(sb, "MachineAddress", "MachineName", "Card", "Kind", "Placement", "PcieGen", "PcieLanes", "MaxPcieGen", "MaxPcieLanes",
+            "Bus", "Device", "Function", "Manufacturer", "Status", "DeviceId");
+        foreach (var m in doc.Machines)
+            foreach (var c in m.Cards ?? Array.Empty<Marco.Core.Model.CardEntry>())
+                Row(sb, m.Address, m.Name, c.Name, c.Kind, c.Placement, Num(c.LinkGeneration), Num(c.LinkWidth),
+                    Num(c.MaxLinkGeneration), Num(c.MaxLinkWidth), Num(c.BusNumber), Num(c.DeviceNumber), Num(c.FunctionNumber),
+                    c.Manufacturer, c.Status, c.DeviceId);
         return Write(path, sb);
     }
 

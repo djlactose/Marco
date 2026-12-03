@@ -215,11 +215,19 @@ public static class ScanDiffEngine
     }
 
     private static void CompareAdapters(MachineDto o, MachineDto n, List<FieldChange> list)
-        => Keyed(list, DiffCategory.Network, "Adapter",
-            o.Adapters.Where(a => a.Mac is not null).ToList(), n.Adapters.Where(a => a.Mac is not null).ToList(),
+    {
+        // Older scans listed IP-enabled adapters only. Against one of those, ignore the unplugged cards the newer
+        // scan also records, or every PC would appear to have gained network hardware.
+        bool comparable = o.Adapters.Any(a => a.LinkStatus is not null) == n.Adapters.Any(a => a.LinkStatus is not null);
+        List<AdapterDto> Usable(MachineDto m) => m.Adapters
+            .Where(a => a.Mac is not null && (comparable || a.LinkStatus is null || a.IpAddresses.Count > 0)).ToList();
+
+        Keyed(list, DiffCategory.Network, "Adapter",
+            Usable(o), Usable(n),
             a => MachineIdentity.NormalizeMac(a.Mac!),
             a => a.Name ?? a.Mac!,
             DiffSeverity.Info);
+    }
 
     // --- Software & updates ---
 

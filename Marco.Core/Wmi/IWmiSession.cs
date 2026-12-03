@@ -67,6 +67,12 @@ public interface IWmiSession : IDisposable
     Task<WmiObject?> InvokeAsync(
         string @namespace, string className, string methodName,
         IReadOnlyDictionary<string, object?> args, CancellationToken ct);
+
+    /// <summary>Call a method on one instance, addressed by its single key property (e.g.
+    /// Win32_PnPEntity.DeviceID → GetDeviceProperties). <see cref="InvokeAsync"/> only reaches static methods.</summary>
+    Task<WmiObject?> InvokeOnInstanceAsync(
+        string @namespace, string className, string keyName, string keyValue, string methodName,
+        IReadOnlyDictionary<string, object?> args, CancellationToken ct);
 }
 
 /// <summary>Opens sessions. Connecting is where authentication actually happens, so a bad credential set fails here.</summary>

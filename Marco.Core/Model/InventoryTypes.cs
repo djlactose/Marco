@@ -213,6 +213,22 @@ public sealed class AdapterInfo
     public string? Gateway { get; set; }
     public List<string> DnsServers { get; } = new();
     public bool DhcpEnabled { get; set; }
+    /// <summary>Ethernet / Wi-Fi / Bluetooth / Cellular / Virtual; null when the host does not say.</summary>
+    public string? Medium { get; set; }
+    /// <summary>How the adapter attaches to the PC: "PCI", "USB"…; null for virtual adapters and non-Windows hosts.</summary>
+    public string? Bus { get; set; }
+    /// <summary>Connected / Disconnected / Disabled… (Win32_NetworkAdapter.NetConnectionStatus). Null for
+    /// non-Windows hosts and scans saved before it was collected.</summary>
+    public string? LinkStatus { get; set; }
+
+    /// <summary>"Ethernet · USB · Connected"; null when nothing is known.</summary>
+    public string? KindDisplay => DescribeKind(Medium, Bus, LinkStatus);
+
+    public static string? DescribeKind(string? medium, string? bus, string? linkStatus)
+    {
+        var parts = new[] { medium, bus, linkStatus }.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
 }
 
 public sealed class SoftwareEntry
@@ -609,6 +625,56 @@ public sealed class MonitorEntry
     public int? Week { get; set; }
     public double? DiagonalInches { get; set; }
     public bool Active { get; set; }
+    /// <summary>HDMI / DisplayPort / DVI / VGA / Internal… as the graphics driver reports it. USB-C and Thunderbolt
+    /// displays report as DisplayPort, because that is the signal they carry.</summary>
+    public string? Connection { get; set; }
+}
+
+/// <summary>A PCI/PCIe device worth calling a card or controller (Win32_PnPEntity, chipset plumbing filtered out).
+/// The link fields come from GetDeviceProperties, which older Windows versions lack, so they are often null.</summary>
+public sealed class CardEntry
+{
+    public string? Name { get; set; }
+    /// <summary>Graphics / Ethernet / Wi-Fi / Sound / Storage / USB 3 controller… from the PCI class code.</summary>
+    public string? Kind { get; set; }
+    public string? Manufacturer { get; set; }
+    public string? DeviceId { get; set; }
+    public string? Status { get; set; }
+    public int? BusNumber { get; set; }
+    public int? DeviceNumber { get; set; }
+    public int? FunctionNumber { get; set; }
+    /// <summary>PCIe generation and lane count in use at scan time. Idle devices drop to a lower generation.</summary>
+    public int? LinkGeneration { get; set; }
+    public int? LinkWidth { get; set; }
+    public int? MaxLinkGeneration { get; set; }
+    public int? MaxLinkWidth { get; set; }
+    /// <summary>Built in / Likely plug-in card / … — an inference, since Windows does not report it. Null when the
+    /// evidence does not point either way.</summary>
+    public string? Placement { get; set; }
+
+    /// <summary>"PCIe 4.0 x4 (supports 4.0 x16)"; null when the link is unknown.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LinkDisplay
+    {
+        get
+        {
+            var current = Link(LinkGeneration, LinkWidth);
+            var max = Link(MaxLinkGeneration, MaxLinkWidth);
+            if (current is null) return max is null ? null : $"supports PCIe {max}";
+            return max is null || max == current ? $"PCIe {current}" : $"PCIe {current} (supports {max})";
+
+            static string? Link(int? generation, int? width)
+                => generation is > 0 && width is > 0 ? $"{generation}.0 x{width}" : null;
+        }
+    }
+
+    /// <summary>"Graphics · PCIe 4.0 x4 (supports 4.0 x16) · Likely plug-in card", plus the status when not OK.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DetailDisplay => string.Join(" · ", new[]
+    {
+        Kind, LinkDisplay, Placement,
+        string.Equals(Status, "OK", StringComparison.OrdinalIgnoreCase) ? null : Status,
+    }.Where(p => !string.IsNullOrWhiteSpace(p)));
 }
 
 public sealed class GpuInfo

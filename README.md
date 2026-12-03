@@ -24,7 +24,8 @@ in a sortable, filterable grid and export to CSV and JSON.
   maximum the firmware reports), storage (physical disks with SSD/HDD/NVMe type, bus, health, SMART, temperature
   and wear where the system exposes them; logical volumes), a best-effort **drive-expansion estimate** (chassis
   type + free board slots + internal disk count — Windows does not report physical bays, so it is always labelled
-  an estimate), network adapters (IP/MAC/speed/DHCP/DNS/gateway), and
+  an estimate), network adapters (IP/MAC/speed/DHCP/DNS/gateway, Ethernet/Wi-Fi/cellular type, PCI or USB attachment,
+  and physical cards that are unplugged or have no IP configuration), and
   **installed software** from the registry uninstall keys (64-bit, 32-bit, per-user), deduplicated to match
   Programs and Features. Software reads use the SMB/Remote-Registry path when available and fall back to
   StdRegProv-over-WMI when it isn't (e.g. over a VPN, or when the Remote Registry service is off).
@@ -40,7 +41,10 @@ in a sortable, filterable grid and export to CSV and JSON.
     every interactive / RDP session (not just the console user), per-account last logon.
   - **Services & startup:** Windows services (state, start mode, run-as account, path) with an "automatic but
     stopped" count, startup items, and — off by default — non-Microsoft scheduled tasks.
-  - **Peripherals:** monitors with EDID make/model/**serial**/size, GPUs (VRAM, driver), printers (with the TCP/IP
+  - **Peripherals:** monitors with EDID make/model/**serial**/size and connection (HDMI, DisplayPort, DVI, VGA,
+    internal; USB-C displays report as DisplayPort), GPUs (VRAM, driver), **PCI/PCIe cards and controllers** (kind,
+    PCIe generation and lanes in use vs supported on Windows 10 and later, and whether each looks plugged in or built
+    in, which is inferred and says "Likely" because Windows does not report it), printers (with the TCP/IP
     port address), attached USB devices, battery health (full-charge vs design capacity, cycles), ACPI thermal
     zone, and — off by default — the USB storage devices ever connected.
 - **Inventory (Linux/Unix hosts, over SSH):** OS (distro/version/kernel/arch), hostname, CPU, memory, storage
@@ -112,7 +116,7 @@ Marco keeps and reasons about scans, not just runs them:
 - **Per-host actions & Wake-on-LAN** — right-click for RDP/SSH/web-admin/C$/ping (only where the evidence fits),
   and wake asleep hosts by MAC before a scan.
 - **Branded assessment report** — one-click client-ready HTML (executive summary, compliance donut, prioritized
-  findings, asset appendix plus a hardware table with RAM type/max, disk types and the expansion estimate, and a
+  findings, asset appendix plus a hardware table with RAM type/max, disk types and the expansion estimate, a cards and connections table, and a
   printers table with supplies, pages and queue depth); medium-severity advisories flag mechanical internal
   drives, RAM with no headroom and low consumables; empty supplies, jams and down printers are high; print to PDF.
 - **Headless CLI** — `Marco.exe scan …` for Task Scheduler (see *Scheduled / headless scans* below).
@@ -212,7 +216,7 @@ runtime extraction) instead of the single self-extracting exe.
    for a printer: status, supply bars, pages, the printer's queue and jobs, queues on print servers, trays, alerts —
    and the grid's **Printer** column summarises it ("Idle · K 8% · C 80% · 45,210 pages · 5 queued", orange when a
    supply is low, red when the printer needs a person). Per-collector status is listed at the bottom.
-5. **Export** — **Export CSV** (a `machines.csv` plus keyed `software.csv` / `disks.csv` / `adapters.csv`, and
+5. **Export** — **Export CSV** (a `machines.csv` plus keyed `software.csv` / `disks.csv` / `adapters.csv` / `cards.csv`, and
    `printer-devices.csv` / `printer-supplies.csv` for printers) or
    **Export JSON** (the full nested structure). Exports respect the current filter and include scan metadata
    (including the app version that produced them). **Open scan…** loads a previously exported JSON scan back

@@ -7,7 +7,7 @@ namespace Marco.Inventory.Collectors;
 /// <summary>
 /// The hardware around the box: monitors with their EDID serials (the most-requested missing asset field), GPUs
 /// and driver versions, printers (with the TCP/IP port address so a queue can be tied to a discovered printer),
-/// USB devices currently attached, battery health, and the ACPI thermal zone where the firmware exposes one.
+/// USB devices currently attached, PCI/PCIe cards and controllers, battery health, and the ACPI thermal zone where the firmware exposes one.
 /// Independent probes; root\WMI needs admin, which remote WMI already implies.
 /// </summary>
 public sealed class PeripheralsCollector : IInventoryCollector
@@ -35,6 +35,12 @@ public sealed class PeripheralsCollector : IInventoryCollector
                 var d = DiagonalInches(s.GetInt("MaxHorizontalImageSize"), s.GetInt("MaxVerticalImageSize"));
                 if (inst is not null && d is { } di) sizeByInstance[inst] = di;
             }
+            var connections = await wmi.QueryOptionalAsync(
+                "SELECT InstanceName, VideoOutputTechnology FROM WmiMonitorConnectionParams", ct, WmiQueryHelpers.Wmi);
+            var connectionByInstance = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in connections)
+                if (c.GetString("InstanceName") is { } inst && DescribeVideoOutput(c.GetLong("VideoOutputTechnology")) is { } conn)
+                    connectionByInstance[inst] = conn;
 
             var monitors = new List<MonitorEntry>();
             foreach (var r in ids)
@@ -51,6 +57,7 @@ public sealed class PeripheralsCollector : IInventoryCollector
                     Week = r.GetInt("WeekOfManufacture") is { } w and > 0 ? w : null,
                     DiagonalInches = inst is not null && sizeByInstance.TryGetValue(inst, out var di) ? di : null,
                     Active = r.GetBool("Active") ?? true,
+                    Connection = inst is not null && connectionByInstance.TryGetValue(inst, out var conn) ? conn : null,
                 });
             }
             machine.Monitors = monitors;
@@ -175,7 +182,11 @@ public sealed class PeripheralsCollector : IInventoryCollector
             machine.UsbDevices = usb;
         });
 
-        // 5. Battery.
+        // 5. Cards and controllers (PCI/PCIe).
+        ct.ThrowIfCancellationRequested();
+        await steps.RunAsync("Cards", async () => machine.Cards = await ReadCardsAsync(wmi, machine, ct));
+
+        // 6. Battery.
         ct.ThrowIfCancellationRequested();
         await steps.RunAsync("Battery", async () =>
         {
@@ -199,7 +210,7 @@ public sealed class PeripheralsCollector : IInventoryCollector
             machine.Battery = info;
         });
 
-        // 6. Thermal zone (rarely exposed on desktops — expect "not supported").
+        // 7. Thermal zone (rarely exposed on desktops — expect "not supported").
         ct.ThrowIfCancellationRequested();
         await steps.RunAsync("Thermal zone", async () =>
         {
@@ -218,7 +229,118 @@ public sealed class PeripheralsCollector : IInventoryCollector
         steps.ThrowIfNothingSucceeded();
     }
 
+    private static readonly string[] CardPropertyKeys =
+    {
+        "DEVPKEY_Device_BusNumber", "DEVPKEY_Device_Address",
+        "DEVPKEY_PciDevice_CurrentLinkSpeed", "DEVPKEY_PciDevice_CurrentLinkWidth",
+        "DEVPKEY_PciDevice_MaxLinkSpeed", "DEVPKEY_PciDevice_MaxLinkWidth",
+    };
+
+    private static async Task<List<CardEntry>> ReadCardsAsync(IWmiSession wmi, Machine machine, CancellationToken ct)
+    {
+        // SELECT * for the same Windows 7 reason as the USB query.
+        var rows = await wmi.QueryAsync(WmiQueryHelpers.CimV2,
+            "SELECT * FROM Win32_PnPEntity WHERE DeviceID LIKE 'PCI\\\\%'", ct);
+
+        var cards = new List<CardEntry>();
+        bool readLinks = true, anyLinkRead = false;
+        foreach (var r in rows)
+        {
+            var name = r.GetString("Name")?.Trim();
+            var deviceId = r.GetString("DeviceID");
+            var classCode = PciCards.ClassCode(r.GetStringArray("CompatibleID"))
+                ?? PciCards.ClassCode(r.GetStringArray("HardwareID"));
+            if (PciCards.DescribeKind(classCode, name) is not { } kind) continue;
+
+            var card = new CardEntry
+            {
+                Name = string.IsNullOrEmpty(name) ? "Unknown device" : name,
+                Kind = PciCards.RefineNetworkKind(kind, name),
+                Manufacturer = r.GetString("Manufacturer")?.Trim(),
+                DeviceId = deviceId,
+                Status = r.GetString("Status"),
+            };
+
+            // Bus position and PCIe link: a method call per device, absent before Windows 10. Bonus data, so a host
+            // that cannot answer still gets its card list, and one that stops answering is not asked again.
+            if (readLinks && deviceId is not null)
+            {
+                try
+                {
+                    var result = await wmi.InvokeOnInstanceAsync(WmiQueryHelpers.CimV2, "Win32_PnPEntity", "DeviceID", deviceId,
+                        "GetDeviceProperties", new Dictionary<string, object?> { ["devicePropertyKeys"] = CardPropertyKeys }, ct);
+                    ApplyDeviceProperties(card, result);
+                    anyLinkRead = true;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (WmiException wex)
+                {
+                    if (!anyLinkRead || wex.Kind is WmiFailureKind.Timeout or WmiFailureKind.Unreachable) readLinks = false;
+                }
+            }
+
+            if (PciCards.IsChipsetOnBusZero(kind, card.BusNumber)) continue;
+            card.Placement = PciCards.DescribePlacement(deviceId, kind, card.BusNumber, machine.IsVirtual,
+                machine.System.ChassisType, machine.System.Manufacturer, machine.System.MotherboardManufacturer);
+            cards.Add(card);
+        }
+
+        // A graphics card's HDMI audio is a second function of the same card, not a sound card.
+        cards.RemoveAll(c => c.Kind == "Sound" && c.FunctionNumber == 1 && cards.Any(g => g.Kind == "Graphics"
+            && g.FunctionNumber == 0 && g.BusNumber == c.BusNumber && g.DeviceNumber == c.DeviceNumber));
+
+        return cards.OrderBy(c => c.Kind, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     // --- pure helpers (unit-tested) ---
+
+    /// <summary>Copy the Win32_PnPEntity.GetDeviceProperties output onto the card. Properties a device does not
+    /// have come back as entries without Data.</summary>
+    public static void ApplyDeviceProperties(CardEntry card, WmiObject? result)
+    {
+        if (result?["deviceProperties"] is not WmiObject[] properties) return;
+        foreach (var p in properties)
+        {
+            if (p.GetInt("Data") is not { } value) continue;
+            switch (p.GetString("KeyName"))
+            {
+                case "DEVPKEY_Device_BusNumber": card.BusNumber = value; break;
+                case "DEVPKEY_Device_Address": // device number in the high word, function in the low word
+                    card.DeviceNumber = (value >> 16) & 0xFFFF;
+                    card.FunctionNumber = value & 0xFFFF;
+                    break;
+                case "DEVPKEY_PciDevice_CurrentLinkSpeed": card.LinkGeneration = value; break;
+                case "DEVPKEY_PciDevice_CurrentLinkWidth": card.LinkWidth = value; break;
+                case "DEVPKEY_PciDevice_MaxLinkSpeed": card.MaxLinkGeneration = value; break;
+                case "DEVPKEY_PciDevice_MaxLinkWidth": card.MaxLinkWidth = value; break;
+            }
+        }
+    }
+
+    /// <summary>WmiMonitorConnectionParams.VideoOutputTechnology (D3DKMDT_VIDEO_OUTPUT_TECHNOLOGY).</summary>
+    public static string? DescribeVideoOutput(long? technology) => technology switch
+    {
+        0 => "VGA",
+        1 => "S-Video",
+        2 => "Composite",
+        3 => "Component",
+        4 => "DVI",
+        5 => "HDMI",
+        6 => "Internal (LVDS)",
+        8 => "D-Terminal",
+        9 => "SDI",
+        10 => "DisplayPort",
+        11 => "Internal (eDP)",
+        12 => "UDI",
+        13 => "Internal (UDI)",
+        14 => "SDTV dongle",
+        15 => "Miracast (wireless)",
+        16 => "Indirect (USB or dock adapter)",
+        17 => "Virtual",
+        0x80000000L or int.MinValue => "Internal",
+        _ => null, // -1 other, -2 uninitialized
+    };
 
     /// <summary>root\WMI monitor strings are uint16 code arrays, zero-terminated.</summary>
     public static string? DecodeWmiString(object? value)

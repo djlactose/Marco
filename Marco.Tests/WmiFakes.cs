@@ -62,12 +62,30 @@ internal sealed class FakeWmiSession : IWmiSession
         foreach (var (fragment, fex) in _throwWhenWqlContains)
             if (wql.Contains(fragment, StringComparison.OrdinalIgnoreCase)) throw fex;
         IReadOnlyList<WmiObject> rows = ByClass.TryGetValue(cls, out var list) ? list : new List<WmiObject>();
+        // Honour the one WHERE clause that splits a class between collectors: DeviceID LIKE 'PCI\\%' / 'USB\\%'.
+        var like = Regex.Match(wql, @"DeviceID LIKE '(\w+)\\\\%'", RegexOptions.IgnoreCase);
+        if (like.Success)
+            rows = rows.Where(r => r.GetString("DeviceID")?.StartsWith(like.Groups[1].Value + "\\", StringComparison.OrdinalIgnoreCase) == true).ToList();
         return Task.FromResult(rows);
     }
 
     public Task<WmiObject?> InvokeAsync(string ns, string cls, string method,
         IReadOnlyDictionary<string, object?> args, CancellationToken ct)
         => Task.FromResult<WmiObject?>(null);
+
+    /// <summary>Answers instance method calls by key value (e.g. a DeviceID); unset behaves like an old Windows
+    /// without the method.</summary>
+    public Func<string, WmiObject?>? OnInstanceInvoke { get; set; }
+    public int InstanceInvokeCount { get; private set; }
+
+    public Task<WmiObject?> InvokeOnInstanceAsync(string ns, string cls, string keyName, string keyValue, string method,
+        IReadOnlyDictionary<string, object?> args, CancellationToken ct)
+    {
+        InstanceInvokeCount++;
+        return OnInstanceInvoke is { } f
+            ? Task.FromResult(f(keyValue))
+            : throw new WmiException(WmiFailureKind.NotSupported, "no such method");
+    }
 
     public void Dispose() { }
 

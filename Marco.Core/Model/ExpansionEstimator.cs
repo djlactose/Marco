@@ -18,6 +18,9 @@ public static class ExpansionEstimator
     private static readonly string[] Server =
         { "Rack Mount Chassis", "Blade", "Blade Enclosure", "RAID Chassis", "Multi-system Chassis", "Expansion Chassis" };
 
+    /// <summary>Laptop-style chassis, where internal PCIe devices are soldered down or M.2 modules.</summary>
+    public static bool IsPortable(string? chassisType) => Matches(chassisType, Portable);
+
     /// <summary>Disks that occupy a bay or slot — everything except USB-attached (external drives, card readers).</summary>
     public static int CountInternal(IEnumerable<DiskInfo> disks)
         => disks.Count(d => !string.Equals(d.BusType, "USB", StringComparison.OrdinalIgnoreCase));

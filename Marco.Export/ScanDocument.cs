@@ -79,7 +79,8 @@ public sealed record MachineDto(
     Marco.Core.Lifecycle.LifecycleInfo? Lifecycle = null,
     long? MaxMemoryBytes = null,
     PrinterDevice? Printer = null,
-    NetworkDeviceInfo? NetworkDevice = null)
+    NetworkDeviceInfo? NetworkDevice = null,
+    IReadOnlyList<CardEntry>? Cards = null)
 {
     public static MachineDto From(Machine m) => new(
         m.Address, m.Name, m.Fqdn, m.DeviceType, m.IsVirtual, m.Vendor,
@@ -103,7 +104,8 @@ public sealed record MachineDto(
         m.Lifecycle,
         m.MaxMemoryBytes,
         m.Printer,
-        m.NetworkDevice);
+        m.NetworkDevice,
+        m.Cards.ToList());
 
     public Machine ToMachine()
     {
@@ -141,6 +143,7 @@ public sealed record MachineDto(
         if (ScheduledTasks is not null) m.ScheduledTasks = ScheduledTasks.ToList();
         if (Monitors is not null) m.Monitors = Monitors.ToList();
         if (Gpus is not null) m.Gpus = Gpus.ToList();
+        if (Cards is not null) m.Cards = Cards.ToList();
         if (ConnectFailure is { } cf) m.ConnectFailure = cf;
         if (ConnectFailureLocalAccount is { } la) m.ConnectFailureLocalAccount = la;
         if (Compliance is not null) m.Compliance = Compliance;
@@ -196,15 +199,18 @@ public sealed record OsInfoDto(string? Caption, string? Version, string? Build, 
 }
 
 public sealed record AdapterDto(string? Name, string? Mac, long SpeedBps, IReadOnlyList<string> IpAddresses,
-    string? SubnetMask, string? Gateway, IReadOnlyList<string> DnsServers, bool DhcpEnabled)
+    string? SubnetMask, string? Gateway, IReadOnlyList<string> DnsServers, bool DhcpEnabled,
+    // Schema additions - optional, same rule as MachineDto.
+    string? Medium = null, string? Bus = null, string? LinkStatus = null)
 {
     public static AdapterDto From(AdapterInfo a) => new(a.Name, a.Mac, a.SpeedBps, a.IpAddresses.ToList(),
-        a.SubnetMask, a.Gateway, a.DnsServers.ToList(), a.DhcpEnabled);
+        a.SubnetMask, a.Gateway, a.DnsServers.ToList(), a.DhcpEnabled,
+        a.Medium, a.Bus, a.LinkStatus);
 
     public AdapterInfo ToAdapter()
     {
         var a = new AdapterInfo { Name = Name, Mac = Mac, SpeedBps = SpeedBps, SubnetMask = SubnetMask,
-            Gateway = Gateway, DhcpEnabled = DhcpEnabled };
+            Gateway = Gateway, DhcpEnabled = DhcpEnabled, Medium = Medium, Bus = Bus, LinkStatus = LinkStatus };
         a.IpAddresses.AddRange(IpAddresses);
         a.DnsServers.AddRange(DnsServers);
         return a;

@@ -129,6 +129,8 @@ public sealed class Machine : ObservableBase
     public List<MonitorEntry> Monitors { get => _monitors; set => _monitors = value ?? new(); }
     private List<GpuInfo> _gpus = new();
     public List<GpuInfo> Gpus { get => _gpus; set => _gpus = value ?? new(); }
+    private List<CardEntry> _cards = new();
+    public List<CardEntry> Cards { get => _cards; set => _cards = value ?? new(); }
 
     private Compliance.ComplianceResult? _compliance;
     /// <summary>Latest compliance evaluation (see Marco.Core.Compliance); null until inventory data exists.

@@ -179,6 +179,7 @@ public sealed class HtmlReportBuilder
         }
         sb.Append("</tbody></table></div>");
         AppendHardwareTable(sb, machines);
+        AppendConnectionsTable(sb, machines);
         AppendPrinterTable(sb, machines);
         sb.Append("</section>");
     }
@@ -238,6 +239,43 @@ public sealed class HtmlReportBuilder
             sb.Append("</tr>");
         }
         sb.Append("</tbody></table></div>");
+    }
+
+    /// <summary>Cards, network adapters and monitor connections, only for machines where something was collected.</summary>
+    private static void AppendConnectionsTable(StringBuilder sb, IReadOnlyList<MachineDto> machines)
+    {
+        var rows = machines.Where(m => m.Cards is { Count: > 0 } || m.Monitors is { Count: > 0 }
+            || m.Adapters.Any(a => a.Medium is not null || a.Bus is not null)).OrderBy(m => m.Address).ToList();
+        if (rows.Count == 0) return;
+        sb.Append("<h3>Cards and connections</h3>");
+        sb.Append("<p class=\"muted\">Whether a card is plugged in or built in is inferred from its identifiers, because Windows does not report it. "
+            + "PCIe speeds are as of the scan; idle devices run slower than they can.</p>");
+        sb.Append("<div class=\"table-scroll\"><table><thead><tr>");
+        foreach (var h in new[] { "Address", "Name", "Cards and controllers", "Network adapters", "Monitors" })
+            sb.Append($"<th>{h}</th>");
+        sb.Append("</tr></thead><tbody>");
+        foreach (var m in rows)
+        {
+            sb.Append("<tr>");
+            Cell(sb, m.Address);
+            Cell(sb, m.Name);
+            WrapCell(sb, JoinLabelled(m.Cards?.Select(c => (c.Name, (string?)c.DetailDisplay))));
+            WrapCell(sb, JoinLabelled(m.Adapters.Select(a => (a.Name, Marco.Core.Model.AdapterInfo.DescribeKind(a.Medium, a.Bus, a.LinkStatus)))));
+            WrapCell(sb, JoinLabelled(m.Monitors?.Select(d => ((string?)MonitorLabel(d), d.Connection))));
+            sb.Append("</tr>");
+        }
+        sb.Append("</tbody></table></div>");
+
+        static string MonitorLabel(Marco.Core.Model.MonitorEntry d)
+        {
+            var label = string.Join(" ", new[] { d.Manufacturer, d.Model }.Where(p => !string.IsNullOrWhiteSpace(p)));
+            return label.Length == 0 ? "Monitor" : label;
+        }
+
+        // "Name (detail); Name (detail)"
+        static string? JoinLabelled(IEnumerable<(string? Name, string? Detail)>? items)
+            => items is null ? null : string.Join("; ", items.Select(i =>
+                string.IsNullOrWhiteSpace(i.Detail) ? i.Name ?? "?" : $"{i.Name ?? "?"} ({i.Detail})"));
     }
 
     /// <summary>Spec-sheet entry for a report row, through the same table the live model uses.</summary>

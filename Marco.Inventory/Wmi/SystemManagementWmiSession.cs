@@ -120,6 +120,29 @@ public sealed class SystemManagementWmiSession : IWmiSession
             catch (Exception ex) { throw Translate(ex); }
         }, ct);
 
+    public Task<WmiObject?> InvokeOnInstanceAsync(
+        string @namespace, string className, string keyName, string keyValue, string methodName,
+        IReadOnlyDictionary<string, object?> args, CancellationToken ct)
+        => Task.Run<WmiObject?>(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var scope = GetScope(@namespace);
+            try
+            {
+                // Object-path string literals escape backslash and double quote.
+                var escaped = keyValue.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                using var obj = new ManagementObject(scope, new ManagementPath($"{className}.{keyName}=\"{escaped}\""), null);
+                using var inParams = obj.GetMethodParameters(methodName);
+                foreach (var (k, v) in args)
+                    inParams[k] = v;
+                using var outParams = obj.InvokeMethod(methodName, inParams,
+                    new InvokeMethodOptions(null, TimeSpan.FromSeconds(_timeoutSeconds)));
+                return outParams is null ? null : ToWmiObject(outParams);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { throw Translate(ex); }
+        }, ct);
+
     private static WmiObject ToWmiObject(ManagementBaseObject mo)
     {
         var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);

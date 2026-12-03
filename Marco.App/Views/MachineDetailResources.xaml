@@ -237,7 +237,21 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <TextBlock>
-                <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  [" /><Run Text="{Binding Mac, Mode=OneWay}" /><Run Text="]" />
+                <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  [" /><Run Text="{Binding Mac, Mode=OneWay}" /><Run Text="]  " /><Run Text="{Binding KindDisplay, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+              </TextBlock>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- PCI/PCIe cards and controllers -->
+        <TextBlock Text="Cards and controllers" Style="{StaticResource SectionHeader}" Margin="0,10,0,4"
+                   ToolTip="Placement is inferred: Windows does not report whether a device is plugged in. Link speed is as of the scan, and idle devices slow down."
+                   Visibility="{Binding Cards, Converter={StaticResource NotEmptyToVis}, FallbackValue=Collapsed}" />
+        <ItemsControl ItemsSource="{Binding Cards}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <TextBlock TextWrapping="Wrap" ToolTip="{Binding DeviceId}">
+                <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DetailDisplay, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
               </TextBlock>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -367,7 +381,7 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <TextBlock TextWrapping="Wrap">
-                <Run Text="Monitor: " /><Run Text="{Binding Manufacturer, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding Model, Mode=OneWay}" /><Run Text="  S/N " /><Run Text="{Binding Serial, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DiagonalInches, Mode=OneWay, StringFormat='{}{0} in'}" Foreground="{StaticResource MutedBrush}" /><Run Text=" " /><Run Text="{Binding Year, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                <Run Text="Monitor: " /><Run Text="{Binding Manufacturer, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding Model, Mode=OneWay}" /><Run Text="  S/N " /><Run Text="{Binding Serial, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DiagonalInches, Mode=OneWay, StringFormat='{}{0} in'}" Foreground="{StaticResource MutedBrush}" /><Run Text=" " /><Run Text="{Binding Year, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" /><Run Text="  " /><Run Text="{Binding Connection, Mode=OneWay, StringFormat='via {0}', TargetNullValue=''}" />
               </TextBlock>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
